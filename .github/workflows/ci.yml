@@ -1,0 +1,131 @@
+name: AI Knowledge Assistant CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ankane/pgvector:16
+        env:
+          POSTGRES_DB: ai_assistant
+          POSTGRES_USER: ai_assistant
+          POSTGRES_PASSWORD: ai_assistant
+        ports: [5436:5432]
+        options: >-
+          --health-cmd "pg_isready -U ai_assistant"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+        ports: [6380:6379]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install and lint
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt ruff pip-audit
+          .venv/bin/ruff check --select E4,E7,E9,F app.py config.py security.py ingestion.py rag.py eval.py metrics.py seed.py tests
+          .venv/bin/pip-audit -r requirements.txt
+      - name: Migrate and run PostgreSQL acceptance tests
+        env:
+          DATABASE_URL: postgresql+psycopg://ai_assistant:ai_assistant@localhost:5436/ai_assistant
+          JWT_SECRET: test-only-secret-for-ai-tests-not-production-1234567890
+          JWT_ISSUER: ai-assistant-local
+          JWT_AUDIENCE: ai-assistant-api
+        run: |
+          mkdir -p reports
+          .venv/bin/alembic upgrade head
+          .venv/bin/pytest -q --junitxml=reports/pytest.xml
+      - name: Build API image
+        run: docker build -t enterprise-ai-knowledge-assistant:ci .
+      - name: API health and seeded query
+        env:
+          DATABASE_URL: postgresql+psycopg://ai_assistant:ai_assistant@localhost:5436/ai_assistant
+          JWT_SECRET: test-only-secret-for-ai-tests-not-production-1234567890
+          JWT_ISSUER: ai-assistant-local
+          JWT_AUDIENCE: ai-assistant-api
+        run: |
+          docker run -d --name ai-api-ci --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e JWT_SECRET="$JWT_SECRET" -e JWT_ISSUER="$JWT_ISSUER" \
+            -e JWT_AUDIENCE="$JWT_AUDIENCE" \
+            enterprise-ai-knowledge-assistant:ci
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:8000/health && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health
+          token=$(python -c 'import jwt,os; from datetime import datetime,timedelta,timezone; print(jwt.encode({"sub":"ci-admin","role":"admin","groups":["quan_ly"],"iss":os.environ["JWT_ISSUER"],"aud":os.environ["JWT_AUDIENCE"],"exp":datetime.now(timezone.utc)+timedelta(minutes=5)},os.environ["JWT_SECRET"],algorithm="HS256"))')
+          curl --fail --silent -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"question":"Quy trình xử lý khiếu nại khách hàng bao gồm những bước nào?"}' http://127.0.0.1:8000/queries | python -c 'import json,sys; d=json.load(sys.stdin); assert d["refused"] is False; assert len(d["citations"])>0'
+          curl --fail --silent http://127.0.0.1:8000/metrics
+          docker restart ai-api-ci
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:8000/health >/dev/null && break
+            sleep 2
+          done
+      - name: Terraform validation
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.3
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+        working-directory: infra/terraform
+      - run: terraform init -backend=false -input=false && terraform validate
+        working-directory: infra/terraform
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: json
+          output: reports/trivy-fs.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: enterprise-ai-knowledge-assistant:ci
+          format: json
+          output: reports/trivy-image.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Trivy Terraform config scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          format: json
+          output: reports/trivy-config.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          config-path: .gitleaks.toml
+          args: --verbose --report-format json --report-path reports/gitleaks.json
+        continue-on-error: true
+      - name: Generate SBOM (Syft)
+        uses: anchore/sbom-action@v0
+        with:
+          image: enterprise-ai-knowledge-assistant:ci
+          output-file: reports/sbom.spdx.json
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-ci-reports
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove API test container
+        if: always()
+        run: docker rm -f ai-api-ci || true

@@ -1,0 +1,8 @@
+# Example backend configuration. Copy to backend-remote.tfbackend and populate
+# values before enabling remote state. Remote state is opt-in; local state is
+# used for validation only in this repository.
+
+# resource_group_name  = "tf-state-rg"
+# storage_account_name = "tfstatestorage"
+# container_name       = "tfstate"
+# key                  = "enterprise-ai-knowledge-assistant.tfstate"

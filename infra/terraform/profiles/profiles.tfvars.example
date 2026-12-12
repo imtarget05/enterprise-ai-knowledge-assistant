@@ -1,0 +1,21 @@
+# Profiles
+
+variable "profile" {
+  type        = string
+  default     = "lab"
+}
+
+variable "location" {
+  type        = string
+  default     = "Southeast Asia"
+}
+
+variable "enable_cloud_resources" {
+  type        = bool
+  default     = false
+}
+
+variable "enable_managed_postgres" {
+  type        = bool
+  default     = false
+}

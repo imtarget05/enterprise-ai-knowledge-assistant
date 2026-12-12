@@ -95,7 +95,7 @@ def _create_version(db: Session, *, document: Document, content: str,
             chunk_index=index,
             content=chunk_content,
             embedding=None,  # populated by the embedding job
-            metadata={"redacted": redact_pii(chunk_content) != chunk_content},
+            chunk_metadata={"redacted": redact_pii(chunk_content) != chunk_content},
         ))
     document.current_version_id = version.id
     document.updated_at = datetime.now(timezone.utc)

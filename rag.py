@@ -62,7 +62,7 @@ def hybrid_search(db: Session, *, document_ids: Iterable[str], question: str,
             "document_id": str(row["document_id"]),
             "chunk_index": int(row["chunk_index"]),
             "content": row["content"],
-            "metadata": row["metadata"] or {},
+            "metadata": row["chunk_metadata"] or {},
             "score": round(score, 4),
         })
     results.sort(key=lambda r: r["score"], reverse=True)

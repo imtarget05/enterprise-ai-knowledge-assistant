@@ -48,7 +48,7 @@ class DocumentChunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     embedding = mapped_column(String, nullable=True)  # pgvector vector(384) managed via migration
-    metadata: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    chunk_metadata: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
 
 class AuditEvent(Base):

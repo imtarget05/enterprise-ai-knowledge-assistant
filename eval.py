@@ -9,9 +9,8 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from app import EvalResult
-from rag import hybrid_search, rerank, generate_answer
-from security import record_audit
+from models import EvalResult
+from rag import hybrid_search, rerank, generate_answer, record_audit
 
 
 @dataclass

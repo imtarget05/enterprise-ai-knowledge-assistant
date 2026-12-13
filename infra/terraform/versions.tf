@@ -21,6 +21,6 @@ provider "azurerm" {
 }
 
 provider "cloudflare" {
-  alias  = "cf"
+  alias = "cf"
   # Configure CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID via environment.
 }

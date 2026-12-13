@@ -78,7 +78,7 @@ resource "azurerm_kubernetes_cluster" "aks" {
     outbound_type     = "loadBalancer"
   }
   oms_agent { log_analytics_workspace_id = azurerm_log_analytics_workspace.logs[0].id }
-  tags       = local.tags
+  tags = local.tags
 }
 
 resource "azurerm_user_assigned_identity" "aks" {

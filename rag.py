@@ -3,34 +3,21 @@
 from __future__ import annotations
 
 from typing import Iterable
-from datetime import datetime, timezone
+import re
 from uuid import uuid4
 
-from sqlalchemy import select, text, func
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 import config
-from models import Document, DocumentChunk, AuditEvent
-from security import can_access_document, detect_prompt_injection, redact_pii, hash_token
+from models import Document, AuditEvent
+from security import can_access_document, detect_prompt_injection, redact_pii
+from embeddings import embed_texts
 
 
 def _embed(texts: list[str]) -> list[list[float]]:
-    """Local embeddings via sentence-transformers. Falls back to deterministic
-    pseudo-vectors when the model is unavailable so the demo stays runnable."""
-    try:
-        from sentence_transformers import SentenceTransformer
-        model = SentenceTransformer(config.EMBEDDING_MODEL)
-        return model.encode(texts, normalize_embeddings=True).tolist()
-    except Exception:
-        vectors = []
-        for t in texts:
-            h = hashlib_digest(t)
-            vectors.append([(float((h >> (i * 6)) & 0x3F) / 63.0) - 0.5 for i in range(config.EMBEDDING_DIM)])
-        return vectors
-
-
-def hashlib_digest(text: str) -> int:
-    return int.from_bytes(__import__("hashlib").sha256(text.encode("utf-8")).digest()[:8], "big")
+    """Shared local encoder used by ingestion and query-time retrieval."""
+    return embed_texts(texts)
 
 
 def hybrid_search(db: Session, *, document_ids: Iterable[str], question: str,
@@ -44,10 +31,10 @@ def hybrid_search(db: Session, *, document_ids: Iterable[str], question: str,
     emb_literal = "[" + ",".join(f"{v:.6f}" for v in question_embedding) + "]"
 
     # Full-text rank.
-    ts_query = " & ".join(w for w in question.split() if w) or ""
+    ts_query = " | ".join(re.findall(r"[\wÀ-ỹ]+", question.casefold()))
     sql = text("""
-        SELECT dc.id, dc.document_id, dc.chunk_index, dc.content, dc.metadata,
-               ts_rank_cd(to_tsvector('english', dc.content), plainto_tsquery('english', :q)) AS text_rank,
+        SELECT dc.id, dc.document_id, dc.chunk_index, dc.content, dc.chunk_metadata,
+               ts_rank_cd(to_tsvector('english', dc.content), to_tsquery('english', :q)) AS text_rank,
                1 - (dc.embedding <=> (:emb)::vector) AS vec_sim
         FROM document_chunks dc
         WHERE dc.document_id = ANY(:doc_ids)

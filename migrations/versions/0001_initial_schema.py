@@ -4,17 +4,18 @@ Creates versioned documents, document chunks with pgvector embeddings,
 document-level access control, audit events, and AI evaluation results.
 """
 
+from sqlalchemy import (
+    Column, String, DateTime, ForeignKey, Text, Integer, JSON, text
+)
+from sqlalchemy.dialects.postgresql import UUID
+from pgvector.sqlalchemy import Vector
+import uuid
+from alembic import op
+
 revision = "0001_initial_schema"
 down_revision = None
 branch_labels = None
 depends_on = None
-
-from sqlalchemy import (
-    Column, String, DateTime, ForeignKey, Text, Integer, JSON, Index, text
-)
-from sqlalchemy.dialects.postgresql import UUID
-import uuid
-from alembic import op
 
 
 def upgrade() -> None:
@@ -51,8 +52,8 @@ def upgrade() -> None:
         Column("version_id", UUID(as_uuid=True), ForeignKey("document_versions.id", ondelete="CASCADE"), nullable=False, index=True),
         Column("chunk_index", Integer, nullable=False),
         Column("content", Text, nullable=False),
-        Column("embedding", text("vector(384)")),
-        Column("metadata", JSON, nullable=False, server_default="{}"),
+        Column("embedding", Vector(384)),
+        Column("chunk_metadata", JSON, nullable=False, server_default="{}"),
     )
     op.create_index("ix_document_chunks_document_version", "document_chunks", ["document_id", "version_id", "chunk_index"])
     op.create_index(
@@ -61,7 +62,7 @@ def upgrade() -> None:
         ["embedding"],
         postgresql_using="ivfflat",
         postgresql_with={"lists": 10},
-        postgresql_opclass={"embedding": "vector_cosine_ops"},
+        postgresql_ops={"embedding": "vector_cosine_ops"},
     )
 
     op.create_table(

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 import config
 from app import Base, Document
 from ingestion import create_document
+from embeddings import embed_texts
+from models import DocumentChunk
 
 
 DOCUMENTS = [
@@ -52,11 +54,11 @@ def main():
     engine_ = create_engine(config.DATABASE_URL)
     Base.metadata.create_all(engine_)
     with Session(engine_) as db:
-        count = db.query(Document).count()
-        if count:
-            print(f"Seed skipped: {count} documents already exist.")
-            return
+        existing_titles = {title for (title,) in db.query(Document.title).all()}
+        added = 0
         for doc in DOCUMENTS:
+            if doc["title"] in existing_titles:
+                continue
             create_document(
                 db,
                 title=doc["title"],
@@ -65,8 +67,14 @@ def main():
                 allowed_groups=doc["allowed_groups"],
                 created_by="seed",
             )
+            added += 1
+        chunks = db.scalars(select(DocumentChunk)).all()
+        vectors = embed_texts([chunk.content for chunk in chunks])
+        for chunk, vector in zip(chunks, vectors):
+            chunk.embedding = vector
         db.commit()
-        print(f"Seeded {len(DOCUMENTS)} documents.")
+        print(f"Seeded {added} documents and refreshed {len(chunks)} chunk embeddings; "
+              f"{len(existing_titles)} demo or existing documents were already present.")
 
 
 if __name__ == "__main__":

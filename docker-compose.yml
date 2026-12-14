@@ -1,6 +1,6 @@
 services:
   db:
-    image: ankane/pgvector:16
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: ai_assistant
       POSTGRES_USER: ai_assistant
@@ -31,6 +31,7 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-ai-assistant-local}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-ai-assistant-api}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      EMBEDDING_MODEL_ALLOW_DOWNLOAD: ${EMBEDDING_MODEL_ALLOW_DOWNLOAD:-false}
       LLM_PROVIDER: ${LLM_PROVIDER:-local}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       MANAGED_LLM_BASE_URL: ${MANAGED_LLM_BASE_URL:-https://api.example-managed-llm.invalid/v1}

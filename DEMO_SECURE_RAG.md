@@ -17,7 +17,7 @@ Prove an enterprise knowledge assistant that enforces document-level access cont
 Two employees, different roles, ask the same question:
 - `emp-nhan_vien` (groups: [`nhan_vien`]) asks "Quy trình xử lý khiếu nại khách hàng?" → receives the public procedure with citations.
 - `emp-nhan_vien` asks "Chính sách bảo mật tài liệu nội bộ?" → receives answer (internal doc, allowed).
-- Same user asks "Tài liệu mật chia sẻ với bên thứ ba?" (confidential, `allowed_groups: [quan_ly]`) → refused, insufficient evidence (no access).
+- Same user asks "Cam kết QZXORBLAX của nhà cung cấp là gì?" (confidential, `allowed_groups: [quan_ly]`) → refused, insufficient evidence (no access).
 
 ### 2. Citations + refusal
 Ask an out-of-scope question ("công nghệ viễn thông trong tương lai xa ra sao?") → refused, `reason: insufficient_evidence`, no fabricated answer.

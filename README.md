@@ -4,6 +4,8 @@ Python 3.12, FastAPI, PostgreSQL + pgvector, Redis, and sentence-transformers. T
 
 This project demonstrates enterprise AI engineering: document ingestion with versioning, hybrid RAG (BM25 + vector + rerank), cited answers with refusal under insufficient data, document-level access control, prompt-injection / data-leakage guards, AI evaluation (baseline vs improved), and LLMOps metrics (latency, token usage, Prometheus). A Local LLM (Ollama) vs Managed LLM comparison is provided in ARCHITECTURE.md.
 
+Embeddings use the locally cached `sentence-transformers/all-MiniLM-L6-v2` model when available. If the model is not cached, the demo uses deterministic fallback vectors immediately. Set `EMBEDDING_MODEL_ALLOW_DOWNLOAD=true` to permit Hugging Face downloads on first use.
+
 ## Run locally
 
 Copy `.env.example` to `.env`, then run:

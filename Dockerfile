@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py config.py security.py ingestion.py rag.py eval.py metrics.py seed.py alembic.ini ./
+COPY app.py config.py models.py security.py embeddings.py ingestion.py rag.py eval.py metrics.py seed.py alembic.ini ./
 COPY migrations ./migrations
 
 EXPOSE 8000

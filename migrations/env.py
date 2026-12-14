@@ -1,11 +1,16 @@
 from logging.config import fileConfig
+from pathlib import Path
+import sys
 
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import app  # noqa: F401  ensures config and models are imported
 from app import Base
+import config as app_config
 
 config = context.config
 
@@ -13,6 +18,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
+config.set_main_option("sqlalchemy.url", app_config.DATABASE_URL.replace("%", "%%"))
 
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")

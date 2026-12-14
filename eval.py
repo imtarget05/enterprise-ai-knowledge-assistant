@@ -10,7 +10,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from models import EvalResult
-from rag import hybrid_search, rerank, generate_answer, record_audit
+from rag import hybrid_search, generate_answer, record_audit
 
 
 @dataclass
@@ -94,16 +94,21 @@ def _token_usage(text: str) -> int:
 
 
 def run_evaluation(db: Session, *, actor: str, run_id: str | None = None,
-                   cases: list[EvalCase] | None = None) -> dict:
+                   cases: list[EvalCase] | None = None,
+                   document_ids: Iterable[str] = ()) -> dict:
     run_id = run_id or str(uuid4())
     cases = cases or DEFAULT_CASES
+    available_document_ids = list(document_ids)
     results = {"run_id": run_id, "baseline": [], "improved": [], "summary": {}}
 
     for variant_name, search_fn in (("baseline", _vector_only_search), ("improved", hybrid_search)):
         total_f = total_r = total_c = total_latency = total_tokens = 0
         for case in cases:
             start = __import__("time").time()
-            contexts = search_fn(db, document_ids=case.expected_document_ids or [], question=case.question)
+            expected_ids = [document_id for document_id in case.expected_document_ids
+                            if document_id in available_document_ids]
+            candidate_ids = expected_ids or available_document_ids
+            contexts = search_fn(db, document_ids=candidate_ids, question=case.question)
             answer, citations = generate_answer(contexts, case.question)
             latency_ms = int((__import__("time").time() - start) * 1000)
 
@@ -112,8 +117,11 @@ def run_evaluation(db: Session, *, actor: str, run_id: str | None = None,
             c = _citation_accuracy(answer, contexts)
             tokens = _token_usage(answer)
 
-            total_f += f; total_r += r; total_c += c
-            total_latency += latency_ms; total_tokens += tokens
+            total_f += f
+            total_r += r
+            total_c += c
+            total_latency += latency_ms
+            total_tokens += tokens
 
             db.add(EvalResult(
                 id=uuid4(), run_id=run_id, variant=variant_name,

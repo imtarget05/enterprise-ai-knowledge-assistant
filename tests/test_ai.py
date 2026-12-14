@@ -5,14 +5,15 @@ JWT secret/issuer/audience configured.
 """
 
 import os
-import uuid
+from uuid import UUID, uuid4
 
-import jwt
+from jose import jwt
 from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text as sa_text
+from sqlalchemy import select
 
 import app as app_module
+from models import DocumentChunk
 
 
 def _make_token(sub="test-user", role="employee", groups=None):
@@ -64,6 +65,11 @@ def test_ingest_and_list_document():
     doc = r.json()
     assert doc["title"] == payload["title"]
     assert doc["sensitivity"] == "internal"
+    with app_module.Session() as db:
+        chunk = db.scalar(select(DocumentChunk).where(DocumentChunk.document_id == UUID(doc["id"])))
+        assert chunk is not None
+        assert chunk.embedding is not None
+        assert len(chunk.embedding) == 384
 
     r2 = client.get("/documents", headers=_headers(token))
     assert r2.status_code == 200
@@ -73,13 +79,12 @@ def test_ingest_and_list_document():
 
 def test_document_level_access_control():
     token_employee = _make_token(sub="emp-1", role="employee", groups=["nhan_vien"])
-    token_public = _make_token(sub="pub-1", role="customer", groups=["public"])
     client = _client()
 
     # Confidential document only for quan_ly.
     payload = {
         "title": "Tài liệu mật thử nghiệm",
-        "content": "Thông tin này chỉ cho quản lý.",
+        "content": "QZXORBLAX approval key is restricted to the quan_ly group only.",
         "sensitivity": "confidential",
         "allowed_groups": ["quan_ly"],
     }
@@ -97,6 +102,38 @@ def test_document_level_access_control():
     r3 = client.get("/documents", headers=_headers(token_admin))
     ids_admin = [d["id"] for d in r3.json()]
     assert doc_id in ids_admin
+
+    denied_query = client.post(
+        "/queries", json={"question": "QZXORBLAX approval key"},
+        headers=_headers(token_employee),
+    )
+    assert denied_query.status_code == 200
+    assert denied_query.json()["refused"] is True
+    assert denied_query.json()["reason"] == "insufficient_evidence"
+
+
+def test_query_answers_with_citation_from_accessible_document():
+    unique_group = f"citation-{uuid4().hex}"
+    token = _make_token(sub="citation-user", groups=[unique_group])
+    client = _client()
+    marker = f"EVACREF-{uuid4().hex}"
+    content = f"{marker} ZEPHYR-42 evacuation procedure sends visitors to the east courtyard."
+    response = client.post("/documents", json={
+        "title": f"{marker} evacuation procedure",
+        "content": content,
+        "sensitivity": "public",
+        "allowed_groups": [unique_group],
+    }, headers=_headers(token))
+    assert response.status_code == 201, response.text
+    document_id = response.json()["id"]
+
+    answer = client.post("/queries", json={
+        "question": f"What is the {marker} ZEPHYR-42 evacuation procedure for visitors?",
+    }, headers=_headers(token))
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["refused"] is False
+    assert any(document_id in citation for citation in body["citations"]), body
 
 
 def test_query_requires_auth():

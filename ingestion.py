@@ -5,16 +5,15 @@ from __future__ import annotations
 import hashlib
 from uuid import uuid4
 from datetime import datetime, timezone
-from typing import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-import config
 from models import (
-    Document, DocumentVersion, DocumentChunk, Base,
+    Document, DocumentVersion, DocumentChunk,
 )
 from security import redact_pii
+from embeddings import embed_texts
 
 
 def chunk_text(content: str, size: int = 500, overlap: int = 80) -> list[str]:
@@ -87,6 +86,7 @@ def _create_version(db: Session, *, document: Document, content: str,
     ).delete(synchronize_session=False)
 
     chunks = chunk_text(content)
+    embeddings = embed_texts(chunks)
     for index, chunk_content in enumerate(chunks):
         db.add(DocumentChunk(
             id=uuid4(),
@@ -94,7 +94,7 @@ def _create_version(db: Session, *, document: Document, content: str,
             version_id=version.id,
             chunk_index=index,
             content=chunk_content,
-            embedding=None,  # populated by the embedding job
+            embedding=embeddings[index],
             chunk_metadata={"redacted": redact_pii(chunk_content) != chunk_content},
         ))
     document.current_version_id = version.id

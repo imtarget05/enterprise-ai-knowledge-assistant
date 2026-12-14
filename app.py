@@ -13,18 +13,17 @@ Enterprise AI engineering surface:
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from uuid import uuid4
+from uuid import UUID, uuid4
 from typing import Optional, List
 
-from fastapi import Depends, FastAPI, HTTPException, status
-from fastapi.responses import PlainTextResponse
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 import config
-from models import Base, Document, DocumentVersion, DocumentChunk, AuditEvent, EvalResult
-from security import require_auth, can_access_document, hash_token
-from ingestion import create_document, new_version, content_hash
+from models import Base, Document, DocumentVersion, AuditEvent, EvalResult
+from security import require_auth, can_access_document
+from ingestion import create_document, new_version
 from rag import answer_question, record_audit as rag_record_audit
 from eval import run_evaluation, DEFAULT_CASES
 from metrics import metrics_endpoint, observed
@@ -104,8 +103,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Enterprise AI Knowledge Assistant", version="0.1.0", lifespan=lifespan)
 
 
-def current_principal(authorization: str | None = None) -> dict:
-    from fastapi import Header
+def current_principal(authorization: str | None = Header(default=None)) -> dict:
     return require_auth(authorization)
 
 
@@ -220,7 +218,14 @@ def run_eval(payload: EvalRunIn, principal: dict = Depends(current_principal)):
         cases = [type("EvalCase", (), {"question": c.get("question", ""), "expected_key_terms": c.get("expected_key_terms", []), "expected_document_ids": c.get("expected_document_ids", [])})() for c in payload.cases]
     run_id = str(uuid4())
     with Session.begin() as db:
-        summary = run_evaluation(db, actor=principal["sub"], run_id=run_id, cases=cases or DEFAULT_CASES)
+        visible_document_ids = [
+            str(document.id) for document in db.scalars(select(Document)).all()
+            if can_access_document(principal, document.allowed_groups)
+        ]
+        summary = run_evaluation(
+            db, actor=principal["sub"], run_id=run_id,
+            cases=cases or DEFAULT_CASES, document_ids=visible_document_ids,
+        )
     from metrics import EVAL_RUNS
     if EVAL_RUNS is not None:
         EVAL_RUNS.labels(run_id=run_id).inc()

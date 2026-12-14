@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import wraps
+import inspect
 from time import time
 
 try:
@@ -57,4 +58,5 @@ class observed:
                 if RAG_REQUESTS is not None:
                     RAG_REQUESTS.labels(variant=self.variant, outcome=outcome).inc()
                     RAG_LATENCY.labels(variant=self.variant).observe(elapsed)
+        wrapper.__signature__ = inspect.signature(fn, eval_str=True)
         return wrapper
